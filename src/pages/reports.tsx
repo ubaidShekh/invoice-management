@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 
-const API_BASE_URL = 'https://reprocess-switch-subdivide.ngrok-free.dev';
+const API_BASE_URL = 'http://localhost:3000';
 const GREEN = '#166534';
 const BLACK = '#000000';
 const WHITE = '#FFFFFF';

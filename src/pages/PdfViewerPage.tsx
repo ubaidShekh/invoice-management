@@ -2,11 +2,10 @@ import axios from 'axios';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
-const API_BASE_URL = 'https://reprocess-switch-subdivide.ngrok-free.dev';
+const API_BASE_URL = 'http://localhost:3000';
 const MAX_FILE_SIZE_MB = 100;
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 
-// ✅ Ngrok bypass axios instance
 const api = axios.create({
   baseURL: API_BASE_URL,
   headers: {
@@ -16,8 +15,27 @@ const api = axios.create({
 
 type Product = { model: string; size: string; product_code?: string; };
 type InvoiceItem = { _id: string; invoice_number: string; products: Product[]; selected_product: Product; name: string; };
-type PdfItem = { filename: string; file_size: number; total_invoices: number; total_delivery_items?: number; uploaded_at: string; batch_id?: string; batch_uploaded_at?: string; };
-type PdfBatch = { batch_id: string; customer_id: string; uploaded_at: string; pdf_count: number; total_size: number; filenames: string[]; };
+type PdfItem = {
+  filename: string;
+  file_size: number;
+  total_invoices: number;
+  total_delivery_items?: number;
+  uploaded_at: string;
+  batch_id?: string;
+  batch_uploaded_at?: string;
+  is_printed?: boolean;
+  printed_at?: string;
+};
+type PdfBatch = {
+  batch_id: string;
+  customer_id: string;
+  uploaded_at: string;
+  pdf_count: number;
+  total_size: number;
+  filenames: string[];
+  printed_count?: number;
+  all_printed?: boolean;
+};
 type PrintAllInvoice = { filename: string; invoice_number: string; products: Product[]; selected_product: Product; };
 type Customer = { _id: string; name: string; company: string; phone: string; email: string; };
 
@@ -29,7 +47,6 @@ export default function PdfViewerPage() {
   const [newCustomer, setNewCustomer] = useState({ name: '', company: '', phone: '', email: '' });
   const [creatingCustomer, setCreatingCustomer] = useState(false);
 
-  // Batches
   const [pdfBatches, setPdfBatches] = useState<PdfBatch[]>([]);
   const [selectedBatch, setSelectedBatch] = useState<PdfBatch | null>(null);
   const [batchesLoading, setBatchesLoading] = useState(false);
@@ -94,7 +111,6 @@ export default function PdfViewerPage() {
     }
   };
 
-  // ----- BATCHES -----
   const fetchPdfBatches = async (customerId: string) => {
     try {
       setBatchesLoading(true);
@@ -280,6 +296,13 @@ export default function PdfViewerPage() {
         setTimeout(() => { if (document.body.contains(iframe)) document.body.removeChild(iframe); }, 60000);
       }
       setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
+
+      // ✅ Refresh PDFs and batches to show printed tag
+      if (selectedCustomer && selectedBatch) {
+        await fetchPdfsForCustomer(selectedCustomer._id, selectedBatch.batch_id);
+        await fetchPdfBatches(selectedCustomer._id);
+      }
+
       setTimeout(() => setShowPrintAllView(false), 3000);
     } catch (err: any) {
       console.error('Print All Error:', err);
@@ -318,6 +341,12 @@ export default function PdfViewerPage() {
       document.body.removeChild(link);
       setTimeout(() => URL.revokeObjectURL(downloadUrl), 60000);
       setMessage('✅ Merged PDF saved successfully.');
+
+      // ✅ Refresh PDFs and batches to show printed tag
+      if (selectedCustomer && selectedBatch) {
+        await fetchPdfsForCustomer(selectedCustomer._id, selectedBatch.batch_id);
+        await fetchPdfBatches(selectedCustomer._id);
+      }
     } catch (err: any) {
       console.error('Save All Error:', err);
       setError('Failed to save combined PDF. Please try again.');
@@ -369,6 +398,12 @@ export default function PdfViewerPage() {
       if (generatedPdfUrl && generatedPdfUrl.startsWith('blob:')) URL.revokeObjectURL(generatedPdfUrl);
       setGeneratedPdfUrl(blobUrl);
       setMessage('✅ PDF generated successfully with footer data!');
+
+      // ✅ Refresh PDFs and batches to show printed tag
+      if (selectedCustomer && selectedBatch) {
+        await fetchPdfsForCustomer(selectedCustomer._id, selectedBatch.batch_id);
+        await fetchPdfBatches(selectedCustomer._id);
+      }
     } catch (err: any) {
       setError('Failed to generate PDF. Please try again.');
     } finally {
@@ -403,6 +438,12 @@ export default function PdfViewerPage() {
       document.body.removeChild(link);
       setTimeout(() => URL.revokeObjectURL(downloadUrl), 60000);
       setMessage('✅ PDF saved successfully.');
+
+      // ✅ Refresh PDFs and batches to show printed tag
+      if (selectedCustomer && selectedBatch) {
+        await fetchPdfsForCustomer(selectedCustomer._id, selectedBatch.batch_id);
+        await fetchPdfBatches(selectedCustomer._id);
+      }
     } catch (err: any) {
       setError('Failed to save PDF. Please try again.');
     } finally {
@@ -624,21 +665,41 @@ export default function PdfViewerPage() {
                 <Pressable
                   key={batch.batch_id}
                   onPress={() => openBatch(batch)}
-                  style={{ backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 4, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, cursor: 'pointer' } as any}
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: batch.all_printed ? 2 : 1,
+                    borderColor: batch.all_printed ? '#10B981' : '#E2E8F0',
+                    borderRadius: 4, padding: 16,
+                    flexDirection: 'row', alignItems: 'center', gap: 12, cursor: 'pointer'
+                  } as any}
                 >
-                  <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#2563EB' }}>#{pdfBatches.length - idx}</Text>
+                  <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: batch.all_printed ? '#D1FAE5' : '#EFF6FF', alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: batch.all_printed ? '#047857' : '#2563EB' }}>#{pdfBatches.length - idx}</Text>
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 14, fontWeight: '600', color: '#0F172A' }}>
-                      Upload Batch • {batch.pdf_count} PDF{batch.pdf_count !== 1 ? 's' : ''}
-                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Text style={{ fontSize: 14, fontWeight: '600', color: '#0F172A' }}>
+                        Upload Batch • {batch.pdf_count} PDF{batch.pdf_count !== 1 ? 's' : ''}
+                      </Text>
+                      {batch.all_printed && (
+                        <View style={{ backgroundColor: '#D1FAE5', paddingVertical: 2, paddingHorizontal: 8, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                          <Text style={{ fontSize: 9, fontWeight: '700', color: '#047857' }}>✓ ALL PRINTED</Text>
+                        </View>
+                      )}
+                      {!batch.all_printed && (batch.printed_count || 0) > 0 && (
+                        <View style={{ backgroundColor: '#FEF3C7', paddingVertical: 2, paddingHorizontal: 8, borderRadius: 10 }}>
+                          <Text style={{ fontSize: 9, fontWeight: '700', color: '#92400E' }}>
+                            {batch.printed_count}/{batch.pdf_count} printed
+                          </Text>
+                        </View>
+                      )}
+                    </View>
                     <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
                       {formatDate(batch.uploaded_at)} • {formatSize(batch.total_size)}
                     </Text>
                   </View>
-                  <View style={{ backgroundColor: '#EFF6FF', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 4 }}>
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#2563EB' }}>{batch.pdf_count}</Text>
+                  <View style={{ backgroundColor: batch.all_printed ? '#D1FAE5' : '#EFF6FF', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 4 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: batch.all_printed ? '#047857' : '#2563EB' }}>{batch.pdf_count}</Text>
                   </View>
                   <Text style={{ fontSize: 14, color: '#2563EB', fontWeight: '600' }}>View →</Text>
                 </Pressable>
@@ -831,7 +892,16 @@ export default function PdfViewerPage() {
                   {pdfs.map((pdf, i) => {
                     const isSelected = selectedFilenames.includes(pdf.filename);
                     return (
-                      <View key={`${pdf.filename}-${i}`} style={{ backgroundColor: isSelected ? '#EFF6FF' : '#F8FAFC', borderWidth: 1, borderColor: isSelected ? '#2563EB' : '#E2E8F0', borderRadius: 4, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View
+                        key={`${pdf.filename}-${i}`}
+                        style={{
+                          backgroundColor: isSelected ? '#EFF6FF' : (pdf.is_printed ? '#F0FDF4' : '#F8FAFC'),
+                          borderWidth: 1,
+                          borderColor: isSelected ? '#2563EB' : (pdf.is_printed ? '#10B981' : '#E2E8F0'),
+                          borderRadius: 4, padding: 10,
+                          flexDirection: 'row', alignItems: 'center', gap: 8
+                        }}
+                      >
                         <Pressable
                           onPress={() => toggleSelectFile(pdf.filename)}
                           style={{ width: 16, height: 16, borderRadius: 2, borderWidth: 2, borderColor: isSelected ? '#2563EB' : '#CBD5E1', backgroundColor: isSelected ? '#2563EB' : '#FFFFFF', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' } as any}
@@ -839,7 +909,14 @@ export default function PdfViewerPage() {
                           {isSelected && <Text style={{ color: '#FFFFFF', fontSize: 9, fontWeight: '700' }}>✓</Text>}
                         </Pressable>
                         <Pressable onPress={() => openPdf(pdf.filename)} style={{ flex: 1, cursor: 'pointer' } as any}>
-                          <Text style={{ fontSize: 12, fontWeight: '600', color: '#0F172A' }} numberOfLines={1}>{pdf.filename}</Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#0F172A' }} numberOfLines={1}>{pdf.filename}</Text>
+                            {pdf.is_printed && (
+                              <View style={{ backgroundColor: '#D1FAE5', paddingVertical: 2, paddingHorizontal: 6, borderRadius: 10 }}>
+                                <Text style={{ fontSize: 8, fontWeight: '700', color: '#047857' }}>✓ PRINTED</Text>
+                              </View>
+                            )}
+                          </View>
                           <Text style={{ fontSize: 10, color: '#64748B', marginTop: 2 }}>
                             {pdf.total_invoices} inv • {formatSize(pdf.file_size)}
                           </Text>

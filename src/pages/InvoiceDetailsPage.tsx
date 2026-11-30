@@ -2,7 +2,7 @@ import axios from 'axios';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
-const API_BASE_URL = 'https://invoice-python-api-q2oq.onrender.com';
+const API_BASE_URL = 'http://localhost:3000';
 
 type Product = { model: string; size: string; product_code?: string; };
 type CustomerInfo = { customer_name: string; address: string; phone: string; total_amount: string; payment_method: string; status: string; };
